@@ -30,6 +30,7 @@ def embedded_json(html):
 
 def walk(node, parent, out):
     """Collect every object that has a name and a true/false 'open' field."""
+    print(node)
     if isinstance(node, dict):
         name = node.get("name")
         if isinstance(name, str):
