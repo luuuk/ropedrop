@@ -1,0 +1,26 @@
+name: ropedrop
+on:
+  schedule:            # UTC; set for Mountain Standard Time
+    - cron: "17 15 * * *"   # 8:17am
+    - cron: "17 19 * * *"   # 12:17pm
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "--test or --list"
+        default: "--test"
+concurrency:
+  group: ropedrop
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 ropedrop.py ${{ inputs.mode }}
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          TWILIO_SID: ${{ secrets.TWILIO_SID }}
+          TWILIO_TOKEN: ${{ secrets.TWILIO_TOKEN }}
+          TWILIO_FROM: ${{ secrets.TWILIO_FROM }}
+          MY_PHONE: ${{ secrets.MY_PHONE }}
+          WATCH: ${{ vars.WATCH }}
