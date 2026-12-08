@@ -12,6 +12,7 @@ WATCH = [w.strip().lower() for w in os.getenv("WATCH", "").split(",") if w.strip
 
 STATUSES = {"open": "Open", "closed": "Closed",
             "routeinprogress": "Route in Progress",
+            "scheduled": "Scheduled for A.M.",
             "scheduledforam": "Scheduled for A.M."}
 
 def fetch():
@@ -28,28 +29,23 @@ def values_of(text, key):
         except ValueError:
             pass
 
-def dicts(node):
-    if isinstance(node, dict):
-        yield node
-        node = list(node.values())
-    if isinstance(node, list):
-        for v in node:
-            yield from dicts(v)
-
-def name_of(d):
-    return d.get("name") or d.get("title") or d.get("id")
+def entries(text, key):
+    """Only the array's own entries: nested lifts also have name and open fields."""
+    for value in values_of(text, key):
+        for d in value if isinstance(value, list) else [value]:
+            if isinstance(d, dict) and d.get("name"):
+                lifts = ", ".join(l["name"] for l in d.get("lifts") or [])
+                yield d, d["name"] + (f" via {lifts}" if lifts else "")
 
 def parse(text):
     areas, gates = {}, {}
-    for value in values_of(text, "terrainarea"):
-        for d in dicts(value):
-            if isinstance(d.get("status"), str) and name_of(d):
-                key = re.sub(r"[^a-z]", "", d["status"].lower())
-                areas[f"Terrain: {name_of(d)}"] = STATUSES.get(key, d["status"])
-    for value in values_of(text, "accessgate"):
-        for d in dicts(value):
-            if isinstance(d.get("open"), bool) and name_of(d):
-                gates[f"Gate: {name_of(d)}"] = "Open" if d["open"] else "Closed"
+    for d, label in entries(text, "terrainarea"):
+        if isinstance(d.get("status"), str):
+            key = re.sub(r"[^a-z]", "", d["status"].lower())
+            areas[f"Terrain: {label}"] = STATUSES.get(key, d["status"])
+    for d, label in entries(text, "accessgate"):
+        if isinstance(d.get("open"), bool):
+            gates[f"Gate: {label}"] = "Open" if d["open"] else "Closed"
     if not areas or not gates:
         raise ValueError(f"found {len(areas)} terrain areas and {len(gates)} gates")
     return {**areas, **gates}
