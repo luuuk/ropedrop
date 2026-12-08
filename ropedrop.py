@@ -75,8 +75,12 @@ def notify(msg):
                 "From": os.environ["TWILIO_FROM"], "Body": msg}).encode()
         post(f"https://api.twilio.com/2010-04-01/Accounts/{sid}/Messages.json",
              body, {"Authorization": f"Basic {auth}"})
-    elif os.getenv("NTFY_TOPIC"):   # free push notification
-        post(f"https://ntfy.sh/{os.environ['NTFY_TOPIC']}", msg.encode())
+    elif os.getenv("TELEGRAM_TOKEN"):   # free Telegram message
+        body = urllib.parse.urlencode(
+            {"chat_id": os.environ["TELEGRAM_CHAT_ID"], "text": msg}).encode()
+        post(f"https://api.telegram.org/bot{os.environ['TELEGRAM_TOKEN']}/sendMessage", body)
+    else:
+        raise RuntimeError("no notification service configured")
 
 def main():
     if "--test" in sys.argv:
