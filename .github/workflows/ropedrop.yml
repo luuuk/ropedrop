@@ -6,8 +6,8 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "--test or --list"
-        default: "--test"
+        description: "--test, --list, or leave blank to watch"
+        default: ""
 concurrency:
   group: ropedrop
 jobs:
