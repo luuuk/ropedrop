@@ -82,6 +82,43 @@ def notify(msg):
     else:
         raise RuntimeError("no notification service configured")
 
+def telegram(method, **params):
+    url = f"https://api.telegram.org/bot{os.environ['TELEGRAM_TOKEN']}/{method}"
+    data = urllib.parse.urlencode(params).encode()
+    with urllib.request.urlopen(url, data=data, timeout=40) as r:
+        return json.load(r)["result"]
+
+def status_report():
+    lines = [f"Alta at {datetime.now(TZ):%I:%M %p}"]
+    lines += [f"{k}: {v}" for k, v in read_status().items()]
+    return "\n".join(lines)
+
+offset = 0   # id of the next Telegram message to read
+
+def wait(seconds):
+    """Pause between checks, answering "status" messages in the meantime."""
+    global offset
+    end = time.time() + seconds
+    if not os.getenv("TELEGRAM_TOKEN"):
+        return time.sleep(seconds)
+    while (left := end - time.time()) >= 1:
+        try:
+            for u in telegram("getUpdates", offset=offset, timeout=int(min(left, 25))):
+                offset = u["update_id"] + 1
+                m = u.get("message") or {}
+                mine = str(m.get("chat", {}).get("id")) == os.environ["TELEGRAM_CHAT_ID"]
+                recent = time.time() - m.get("date", 0) < 600
+                word = m.get("text", "").strip().lower().lstrip("/")
+                if mine and recent and word == "status":
+                    try:
+                        report = status_report()
+                    except Exception as e:
+                        report = f"Couldn't read Alta's page: {e}"
+                    telegram("sendMessage", chat_id=m["chat"]["id"], text=report)
+        except Exception as e:
+            print("telegram check failed:", e, flush=True)
+            time.sleep(min(10, max(0, end - time.time())))
+
 def main():
     if "--test" in sys.argv:
         return notify("Test: Alta rope drop alerts are working")
@@ -112,7 +149,7 @@ def watch():
                     notify("Alta alerts are failing. Check the logs.")
                 except Exception as e2:
                     print(e2)
-        time.sleep(POLL)
+        wait(POLL)
 
 if __name__ == "__main__":
     main()
