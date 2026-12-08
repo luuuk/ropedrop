@@ -1,5 +1,5 @@
-"""Alert when something at Alta flips from closed to open. Standard library only."""
-import base64, json, os, sys, time, urllib.parse, urllib.request
+"""Alert on status changes in Alta's terrain areas and Snowbird access gates."""
+import base64, html, json, os, re, sys, time, urllib.parse, urllib.request
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -10,48 +10,60 @@ MAX_RUN = 5.5 * 3600            # stay under GitHub's 6 hour job limit
 # Optional comma-separated filter, e.g. "baldy,ballroom,supreme"
 WATCH = [w.strip().lower() for w in os.getenv("WATCH", "").split(",") if w.strip()]
 
+STATUSES = {"open": "Open", "closed": "Closed",
+            "routeinprogress": "Route in Progress",
+            "scheduledforam": "Scheduled for A.M."}
+
 def fetch():
     req = urllib.request.Request(URL, headers={"User-Agent": "personal-ropedrop-alert"})
     with urllib.request.urlopen(req, timeout=30) as r:
         return r.read().decode("utf-8", "replace")
 
-def embedded_json(html):
-    dec, i = json.JSONDecoder(), 0
-    while i < len(html):
-        if html[i] in "{[":
-            try:
-                obj, end = dec.raw_decode(html, i)
-                yield obj
-                i = end
-                continue
-            except (ValueError, RecursionError):
-                pass
-        i += 1
+def values_of(text, key):
+    """Decode the JSON that follows every occurrence of key (any case, optional s)."""
+    pattern = rf"""(?<![A-Za-z]){key}s?["']?\s*[:=]\s*(?=[\[{{])"""
+    for m in re.finditer(pattern, text, re.I):
+        try:
+            yield json.JSONDecoder().raw_decode(text, m.end())[0]
+        except ValueError:
+            pass
 
-def walk(node, parent, out):
-    """Collect every object that has a name and a true/false 'open' field."""
-    print(node)
+def dicts(node):
     if isinstance(node, dict):
-        name = node.get("name")
-        if isinstance(name, str):
-            if isinstance(node.get("open"), bool):
-                out[f"{parent} / {name}" if parent else name] = node["open"]
-            parent = name
-        for v in node.values():
-            walk(v, parent, out)
-    elif isinstance(node, list):
+        yield node
+        node = list(node.values())
+    if isinstance(node, list):
         for v in node:
-            walk(v, parent, out)
+            yield from dicts(v)
 
-def parse(html):
-    out = {}
-    for obj in embedded_json(html):
-        walk(obj, "", out)
-    return out
+def name_of(d):
+    return d.get("name") or d.get("title") or d.get("id")
 
-def newly_open(old, new):
-    return [k for k, is_open in new.items()
-            if is_open and old.get(k) is False
+def parse(text):
+    areas, gates = {}, {}
+    for value in values_of(text, "terrainarea"):
+        for d in dicts(value):
+            if isinstance(d.get("status"), str) and name_of(d):
+                key = re.sub(r"[^a-z]", "", d["status"].lower())
+                areas[f"Terrain: {name_of(d)}"] = STATUSES.get(key, d["status"])
+    for value in values_of(text, "accessgate"):
+        for d in dicts(value):
+            if isinstance(d.get("open"), bool) and name_of(d):
+                gates[f"Gate: {name_of(d)}"] = "Open" if d["open"] else "Closed"
+    if not areas or not gates:
+        raise ValueError(f"found {len(areas)} terrain areas and {len(gates)} gates")
+    return {**areas, **gates}
+
+def read_status():
+    text = fetch()
+    try:
+        return parse(text)
+    except ValueError:
+        return parse(html.unescape(text))   # data may sit in an HTML attribute
+
+def changes(old, new):
+    return [f"{k}: {old[k]} -> {v}" for k, v in new.items()
+            if k in old and old[k] != v
             and (not WATCH or any(w in k.lower() for w in WATCH))]
 
 def post(url, data, headers=None):
@@ -71,24 +83,25 @@ def notify(msg):
         post(f"https://ntfy.sh/{os.environ['NTFY_TOPIC']}", msg.encode())
 
 def main():
-    if "--list" in sys.argv:
-        for k, v in parse(fetch()).items():
-            print("OPEN  " if v else "closed", k)
-        return
     if "--test" in sys.argv:
         return notify("Test: Alta rope drop alerts are working")
+    if "--list" in sys.argv:
+        for k, v in read_status().items():
+            print(f"{v:20} {k}")
+        return
+    watch()
+
+def watch():
     start, state, failures = time.time(), {}, 0
     while time.time() - start < MAX_RUN:
         now = datetime.now(TZ)
         if (now.hour, now.minute) >= (16, 30):
             break
         try:
-            new = parse(fetch())
-            if not new:
-                raise ValueError("no status data found; page format may differ")
-            opened = newly_open(state, new)
-            if opened:
-                notify("Alta just opened: " + ", ".join(opened))
+            new = read_status()
+            changed = changes(state, new)
+            if changed:
+                notify("Alta update\n" + "\n".join(changed))
             state.update(new)
             failures = 0
         except Exception as e:
