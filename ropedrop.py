@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 URL = "https://www.alta.com/lift-terrain-status"
 TZ = ZoneInfo("America/Denver")
 POLL = 120                      # seconds between checks
+OPEN_FROM, OPEN_UNTIL = (6, 0), (17, 00)   # Mountain time watch window
 MAX_RUN = 5.5 * 3600            # stay under GitHub's 6 hour job limit
 # Optional comma-separated filter, e.g. "baldy,ballroom,supreme"
 WATCH = [w.strip().lower() for w in os.getenv("WATCH", "").split(",") if w.strip()]
@@ -132,7 +133,8 @@ def watch():
     start, state, failures = time.time(), {}, 0
     while time.time() - start < MAX_RUN:
         now = datetime.now(TZ)
-        if (now.hour, now.minute) >= (16, 30):
+        if not (OPEN_FROM <= (now.hour, now.minute) < OPEN_UNTIL):
+            print(f"{now:%H:%M} is outside the watch window; stopping", flush=True)
             break
         try:
             new = read_status()
