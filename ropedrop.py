@@ -12,6 +12,7 @@ MAX_RUN = 5.5 * 3600            # stay under GitHub's 6 hour job limit
 WATCH = [w.strip().lower() for w in os.getenv("WATCH", "").split(",") if w.strip()]
 
 STATUSES = {"open": "Open", "closed": "Closed",
+            "route-in-progress": "Route in Progress",
             "routeinprogress": "Route in Progress",
             "scheduled": "Scheduled for A.M.",
             "scheduledforam": "Scheduled for A.M."}
