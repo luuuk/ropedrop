@@ -6,13 +6,12 @@ from zoneinfo import ZoneInfo
 URL = "https://www.alta.com/lift-terrain-status"
 TZ = ZoneInfo("America/Denver")
 POLL = 120                      # seconds between checks
-OPEN_FROM, OPEN_UNTIL = (6, 0), (17, 00)   # Mountain time watch window
+OPEN_FROM, OPEN_UNTIL = (7, 0), (16, 30)   # Mountain time watch window
 MAX_RUN = 5.5 * 3600            # stay under GitHub's 6 hour job limit
 # Optional comma-separated filter, e.g. "baldy,ballroom,supreme"
 WATCH = [w.strip().lower() for w in os.getenv("WATCH", "").split(",") if w.strip()]
 
 STATUSES = {"open": "Open", "closed": "Closed",
-            "route-in-progress": "Route in Progress",
             "routeinprogress": "Route in Progress",
             "scheduled": "Scheduled for A.M.",
             "scheduledforam": "Scheduled for A.M."}
@@ -60,9 +59,14 @@ def read_status():
         return parse(html.unescape(text))   # data may sit in an HTML attribute
 
 def changes(old, new):
-    return [f"{k}: {old[k]} -> {v}" for k, v in new.items()
-            if k in old and old[k] != v
-            and (not WATCH or any(w in k.lower() for w in WATCH))]
+    out = []
+    for k, v in new.items():
+        if k in old and old[k] != v and (not WATCH or any(w in k.lower() for w in WATCH)):
+            if k.startswith("Terrain: ") and old[k] == "Scheduled for A.M." and v == "Open":
+                out.append(f"\U0001F6A8 ROPE DROP: {k[len('Terrain: '):]} \U0001F6A8")
+            else:
+                out.append(f"{k}: {old[k]} -> {v}")
+    return out
 
 def post(url, data, headers=None):
     req = urllib.request.Request(url, data=data, headers=headers or {})
@@ -141,7 +145,7 @@ def watch():
             new = read_status()
             changed = changes(state, new)
             if changed:
-                notify("Alta update\n" + "\n".join(changed))
+                notify("\n".join(changed))
             state.update(new)
             failures = 0
         except Exception as e:
