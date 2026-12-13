@@ -62,8 +62,8 @@ def changes(old, new):
     out = []
     for k, v in new.items():
         if k in old and old[k] != v and (not WATCH or any(w in k.lower() for w in WATCH)):
-            if k.startswith("Terrain: ") and old[k] == "Scheduled for A.M." and v == "Open":
-                out.append(f"\U0001F6A8 ROPE DROP ALERT: {k[len('Terrain: '):]} \U0001F6A8")
+            if v == "Open":
+                out.append(f"\U0001F6A8 ROPE DROP ALERT: {k.split(': ', 1)[1]} \U0001F6A8")
             else:
                 out.append(f"{k}: {old[k]} -> {v}")
     return out
