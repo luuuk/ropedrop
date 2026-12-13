@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "--test, --list, or leave blank to watch"
+        description: "--test, --list, --now (ignore a stop), or blank to watch"
         default: ""
 concurrency:
   group: ropedrop
@@ -13,6 +13,12 @@ jobs:
     timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
+      - id: day
+        run: echo "date=$(TZ=America/Denver date +%F)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          path: snooze.txt
+          key: snooze-${{ steps.day.outputs.date }}
       - run: python3 ropedrop.py ${{ inputs.mode }}
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
@@ -22,3 +28,8 @@ jobs:
           TWILIO_FROM: ${{ secrets.TWILIO_FROM }}
           MY_PHONE: ${{ secrets.MY_PHONE }}
           WATCH: ${{ vars.WATCH }}
+      - uses: actions/cache/save@v4
+        if: ${{ always() && hashFiles('snooze.txt') != '' }}
+        with:
+          path: snooze.txt
+          key: snooze-${{ steps.day.outputs.date }}
