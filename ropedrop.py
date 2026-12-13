@@ -63,7 +63,7 @@ def changes(old, new):
     for k, v in new.items():
         if k in old and old[k] != v and (not WATCH or any(w in k.lower() for w in WATCH)):
             if k.startswith("Terrain: ") and old[k] == "Scheduled for A.M." and v == "Open":
-                out.append(f"\U0001F6A8 ROPE DROP: {k[len('Terrain: '):]} \U0001F6A8")
+                out.append(f"\U0001F6A8 ROPE DROP ALERT: {k[len('Terrain: '):]} \U0001F6A8")
             else:
                 out.append(f"{k}: {old[k]} -> {v}")
     return out
@@ -94,19 +94,23 @@ def telegram(method, **params):
     with urllib.request.urlopen(url, data=data, timeout=40) as r:
         return json.load(r)["result"]
 
-def status_report():
+def status_report(statuses=None):
     lines = [f"Alta at {datetime.now(TZ):%I:%M %p}"]
-    lines += [f"{k}: {v}" for k, v in read_status().items()]
+    lines += [f"{k}: {v}" for k, v in (statuses or read_status()).items()]
     return "\n".join(lines)
+
+SNOOZE = "snooze.txt"   # the workflow caches this file so a stop lasts all day
 
 offset = 0   # id of the next Telegram message to read
 
 def wait(seconds):
-    """Pause between checks, answering "status" messages in the meantime."""
+    """Pause between checks, answering "status" messages in the meantime.
+    Returns True if you asked it to stop for the day."""
     global offset
     end = time.time() + seconds
     if not os.getenv("TELEGRAM_TOKEN"):
-        return time.sleep(seconds)
+        time.sleep(seconds)
+        return False
     while (left := end - time.time()) >= 1:
         try:
             for u in telegram("getUpdates", offset=offset, timeout=int(min(left, 25))):
@@ -121,9 +125,16 @@ def wait(seconds):
                     except Exception as e:
                         report = f"Couldn't read Alta's page: {e}"
                     telegram("sendMessage", chat_id=m["chat"]["id"], text=report)
+                elif mine and recent and word == "stop":
+                    open(SNOOZE, "w").write(f"{datetime.now(TZ):%Y-%m-%d}")
+                    telegram("sendMessage", chat_id=m["chat"]["id"],
+                             text="Alerts are off for the rest of today. To turn them "
+                                  "back on, run the workflow with --now.")
+                    return True
         except Exception as e:
             print("telegram check failed:", e, flush=True)
             time.sleep(min(10, max(0, end - time.time())))
+    return False
 
 def main():
     if "--test" in sys.argv:
@@ -135,14 +146,24 @@ def main():
     watch()
 
 def watch():
-    start, state, failures = time.time(), {}, 0
+    start, state, failures, first = time.time(), {}, 0, True
+    if "--now" in sys.argv and os.path.exists(SNOOZE):
+        os.remove(SNOOZE)
     while time.time() - start < MAX_RUN:
         now = datetime.now(TZ)
         if not (OPEN_FROM <= (now.hour, now.minute) < OPEN_UNTIL):
             print(f"{now:%H:%M} is outside the watch window; stopping", flush=True)
             break
+        if first:
+            first = False
+            if os.path.exists(SNOOZE):
+                notify("Alerts are snoozed for today. Run the workflow with --now to start anyway.")
+                break
         try:
             new = read_status()
+            if not state:
+                notify("Ropedrop is running \u2705\n" + status_report(new) +
+                       "\n\nSend status for the latest, or stop to turn alerts off for today.")
             changed = changes(state, new)
             if changed:
                 notify("\n".join(changed))
@@ -156,7 +177,8 @@ def watch():
                     notify("Alta alerts are failing. Check the logs.")
                 except Exception as e2:
                     print(e2)
-        wait(POLL)
+        if wait(POLL):
+            break
 
 if __name__ == "__main__":
     main()
